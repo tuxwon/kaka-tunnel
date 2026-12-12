@@ -10,6 +10,7 @@ use rand::RngCore;
 use sha2::Sha256;
 use std::{
     collections::HashMap,
+    net::IpAddr,
     sync::{
         atomic::{AtomicU64, Ordering},
         Arc,
@@ -47,6 +48,10 @@ enum Cmd {
         /// İnternete açılacak port (ziyaretçiler buraya gelir)
         #[arg(long, default_value = "0.0.0.0:80")]
         public: String,
+        /// Public porta erişimi engellenecek IPv4 ilk oktetleri (virgülle ayır).
+        /// Örn. 185 => 185.x.x.x adreslerinin hepsi engellenir.
+        #[arg(long, value_delimiter = ',', default_values_t = [185u8, 212u8])]
+        block: Vec<u8>,
         /// Ortak gizli anahtar (veya TUNEL_TOKEN ortam değişkeni)
         #[arg(long, env = "TUNEL_TOKEN")]
         token: String,
@@ -140,6 +145,14 @@ async fn client_auth(s: &mut TcpStream, token: &str) -> Result<()> {
 
 // ---------------------------------------------------------------- sunucu
 
+/// IPv4 adresin ilk oktedi engel listesindeyse true (IPv4-mapped IPv6 de dahil).
+fn is_blocked(ip: IpAddr, block: &[u8]) -> bool {
+    match ip.to_canonical() {
+        IpAddr::V4(v4) => block.contains(&v4.octets()[0]),
+        IpAddr::V6(_) => false,
+    }
+}
+
 struct State {
     /// Aktif istemcinin kontrol kanalı (yeni ziyaretçi id'lerini buradan iletiyoruz)
     ctl: Mutex<Option<mpsc::UnboundedSender<u64>>>,
@@ -148,7 +161,12 @@ struct State {
     next_id: AtomicU64,
 }
 
-async fn run_server(control: String, public: String, token: String) -> Result<()> {
+async fn run_server(
+    control: String,
+    public: String,
+    token: String,
+    block: Vec<u8>,
+) -> Result<()> {
     let ctl_listener = TcpListener::bind(&control)
         .await
         .with_context(|| format!("{control} dinlenemedi"))?;
@@ -159,6 +177,8 @@ async fn run_server(control: String, public: String, token: String) -> Result<()
     println!("tünel sunucusu hazır");
     println!("  istemci portu : {control}");
     println!("  public port   : {public}");
+    let list: Vec<String> = block.iter().map(|o| format!("{o}.x.x.x")).collect();
+    println!("  engellenen    : {}", if list.is_empty() { "yok".into() } else { list.join(", ") });
 
     let st = Arc::new(State {
         ctl: Mutex::new(None),
@@ -171,14 +191,18 @@ async fn run_server(control: String, public: String, token: String) -> Result<()
         let st = st.clone();
         tokio::spawn(async move {
             loop {
-                let conn = match pub_listener.accept().await {
-                    Ok((c, _)) => c,
+                let (conn, addr) = match pub_listener.accept().await {
+                    Ok(x) => x,
                     Err(e) => {
                         eprintln!("public accept hatası: {e}");
                         sleep(Duration::from_millis(100)).await;
                         continue;
                     }
                 };
+                // Engelli IP: bağlantıyı istemciye iletmeden hemen düşür
+                if is_blocked(addr.ip(), &block) {
+                    continue;
+                }
                 let _ = conn.set_nodelay(true);
 
                 let tx = st.ctl.lock().await.clone();
@@ -394,8 +418,9 @@ async fn main() -> Result<()> {
         Cmd::Server {
             control,
             public,
+            block,
             token,
-        } => run_server(control, public, token).await,
+        } => run_server(control, public, token, block).await,
         Cmd::Client {
             server,
             local,
