@@ -1,0 +1,29 @@
+name: build
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  windows-client:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo build --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tunel-windows-x86_64
+          path: target/release/tunel.exe
+
+  linux-server:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update && sudo apt-get install -y musl-tools
+          rustup target add x86_64-unknown-linux-musl
+          cargo build --release --target x86_64-unknown-linux-musl
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tunel-linux-x86_64-static
+          path: target/x86_64-unknown-linux-musl/release/tunel
