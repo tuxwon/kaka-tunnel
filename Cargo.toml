@@ -10,6 +10,7 @@ anyhow = "1"
 hmac = "0.12"
 sha2 = "0.10"
 rand = "0.8"
+socket2 = { version = "0.6", features = ["all"] }
 
 [profile.release]
 opt-level = 3
