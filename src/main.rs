@@ -451,7 +451,9 @@ async fn bridge(mut up: TcpStream, c: Arc<Client>) {
 
 // ---------------------------------------------------------------- giriş
 
-#[tokio::main]
+// Tek thread'li asenkron çalışma: tüm bağlantılar tek bir olay döngüsünde yürür
+// (ziyaretçi başına thread açılmaz, thread'ler arası kilit/geçiş maliyeti yoktur).
+#[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<()> {
     match Cli::parse().cmd {
         Cmd::Server {
