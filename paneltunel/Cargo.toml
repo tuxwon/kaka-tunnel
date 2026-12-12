@@ -1,0 +1,17 @@
+[package]
+name = "tunel"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+tokio = { version = "1", features = ["full"] }
+clap = { version = "4", features = ["derive", "env"] }
+anyhow = "1"
+hmac = "0.12"
+sha2 = "0.10"
+rand = "0.8"
+
+[profile.release]
+opt-level = 3
+lto = true
+strip = true
